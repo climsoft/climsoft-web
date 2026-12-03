@@ -13,6 +13,8 @@ import { CachedMetadataService } from 'src/app/metadata/metadata-updates/cached-
 export class MapComponent implements AfterViewInit, OnChanges {
   @Input() public mapHeight: string = '80vh';
   @Input() public contentLayersGroup!: L.LayerGroup;
+  /** Zoom to the content instead of the Climsoft boundary. Needs a content group with bounds, e.g. an `L.featureGroup`. */
+  @Input() public fitToContent: boolean = false;
 
   // Generate a random map id to make user it's alway unique
   protected mapContainerId: string = `map_${Math.random().toString()}`;
@@ -54,6 +56,7 @@ export class MapComponent implements AfterViewInit, OnChanges {
       this.allLayersGroup.clearLayers();
       //this.boundaryMapLayerGroup.addTo(this.allLayersGroup);
       this.contentLayersGroup.addTo(this.allLayersGroup);
+      this.zoomToContent();
     }
   }
 
@@ -97,7 +100,15 @@ export class MapComponent implements AfterViewInit, OnChanges {
 
     // Add content layer group to the map
     this.allLayersGroup.addTo(this.map);
+    this.zoomToContent();
+  }
 
+  private zoomToContent(): void {
+    if (!this.fitToContent || !this.map || !(this.contentLayersGroup instanceof L.FeatureGroup)) return;
+    const bounds = this.contentLayersGroup.getBounds();
+    if (bounds.isValid()) {
+      this.map.fitBounds(bounds, { padding: [10, 10] });
+    }
   }
 
 }

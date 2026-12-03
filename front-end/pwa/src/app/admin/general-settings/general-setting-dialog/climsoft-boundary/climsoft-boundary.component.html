@@ -3,14 +3,15 @@
         <div class="d-flex flex-column">
             <div class="mb-1 d-flex justify-content-between align-items-center">
                 <div class="me-2">
-                    Select boundary file to upload (GADM GeoJSON)
+                    <div>Boundary file</div>
+                    <small class="text-muted">GeoJSON or a zipped shapefile. All its shapes are merged into one boundary.</small>
                 </div>
                 <div>
-                    <input #fileUpload type="file" style="display: none;" [accept]="'application/json'"
+                    <input #fileUpload type="file" style="display: none;" accept=".geojson,.json,.zip,application/json,application/geo+json,application/zip"
                         (change)="onFileSelected($event)">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" 
+                    <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="reading"
                         (click)="fileUpload.click()">
-                        Select
+                        {{ reading ? 'Reading...' : 'Select' }}
                     </button>
                 </div>
             </div>

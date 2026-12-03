@@ -1,17 +1,12 @@
 import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FileIOService } from 'src/shared/services/file-io.service';
-import { RegionTypeEnum } from '../enums/region-types.enum';
 import { ViewRegionDto } from '../dtos/view-region.dto';
 import { ViewRegionQueryDTO } from '../dtos/view-region-query.dto';
 import { MetadataUpdatesQueryDto } from 'src/metadata/metadata-updates/dtos/metadata-updates-query.dto';
 import { MetadataUpdatesDto } from 'src/metadata/metadata-updates/dtos/metadata-updates.dto';
 import { RegionEntity } from '../entities/region.entity';
 import { CacheLoadResult, MetadataCache } from 'src/shared/cache/metadata-cache';
-import path from 'node:path';
-import crypto from 'node:crypto';
-import fs from 'node:fs';
 
 @Injectable()
 export class RegionsService implements OnModuleInit {
@@ -19,7 +14,6 @@ export class RegionsService implements OnModuleInit {
 
     constructor(
         @InjectRepository(RegionEntity) private regionsRepo: Repository<RegionEntity>,
-        private fileUploadService: FileIOService
     ) {
         this.cache = new MetadataCache<ViewRegionDto>(
             'Regions',
@@ -87,56 +81,9 @@ export class RegionsService implements OnModuleInit {
         return results.length;
     }
 
-    public async extractAndsaveRegions(regionType: RegionTypeEnum, file: Express.Multer.File, userId: number) {
-        const op = await this.fileUploadService.createOperation();
-        const uuid: crypto.UUID = crypto.randomUUID();
-        const filePathName: string = path.posix.join(op.inputDir, `${uuid}.json`);
-
-        await fs.promises.writeFile(`${filePathName}`, file.buffer);
-
-        const geoJsonData = JSON.parse(await fs.promises.readFile(filePathName, { encoding: 'utf-8' }));
-
-        const features = geoJsonData.features;
-
-        const regionsToSave: RegionEntity[] = [];
-        for (const region of features) {
-
-            const name: string = region.properties.NAME_1;
-
-            let entity = await this.regionsRepo.findOneBy({
-                name: name,
-            });
-
-
-
-            if (!entity) {
-                entity = this.regionsRepo.create();
-            }
-
-
-            entity.name = name; // Assuming the name is in properties
-            entity.description = null;
-            entity.regionType = regionType; // Replace with appropriate region type
-            entity.boundary = region.geometry;
-            entity.entryUserId = userId;
-
-            // This is a temporary fix. For some reasons the level 2 GADM files seem to contain duplicates. 
-            // Investigate further when refactoring the regions generally
-            const duplicateIndex = regionsToSave.findIndex(item => item.name === name);
-            if (duplicateIndex !== -1) {
-                regionsToSave[duplicateIndex] = entity;
-            } else {
-                regionsToSave.push(entity);
-            }
-        }
-
-        console.log(regionsToSave);
-        console.log('regionsToSave length: ', regionsToSave.length, ' | features length: ', features.length);
-
-        await this.regionsRepo.save(regionsToSave);
+    /** For writers outside this service, such as the region import, that save with raw SQL. */
+    public async invalidateCache(): Promise<void> {
         await this.cache.invalidate();
-
-        await this.fileUploadService.deleteOperation(op.operationId);
     }
 
     public async delete(id: number): Promise<number> {
