@@ -93,11 +93,27 @@ export class ExportSpecificationInputDialogComponent {
 
   protected onSave(): void {
     if (StringUtils.isNullOrEmpty(this.viewExportSpecification.name)) {
-      this.pagesDataService.showToast({ title: 'Import Specification', message: 'Name is required', type: ToastEventTypeEnum.ERROR });
+      this.pagesDataService.showToast({ title: 'Export Specification', message: 'Name is required', type: ToastEventTypeEnum.ERROR });
+      return;
     }
 
     if (StringUtils.isNullOrEmpty(this.viewExportSpecification.description)) {
-      this.pagesDataService.showToast({ title: 'Import Specification', message: 'Description is required', type: ToastEventTypeEnum.ERROR });
+      this.pagesDataService.showToast({ title: 'Export Specification', message: 'Description is required', type: ToastEventTypeEnum.ERROR });
+      return;
+    }
+
+    if (this.viewExportSpecification.exportType === ExportTypeEnum.DISSEMINATION) {
+      const mappings = this.wis2BoxParams.elementMappings;
+      if (mappings.length === 0) {
+        this.pagesDataService.showToast({ title: 'Export Specification', message: 'At least one element mapping is required', type: ToastEventTypeEnum.ERROR });
+        return;
+      }
+
+      const incompleteIndex = mappings.findIndex(m => !(m.databaseElementId > 0) || StringUtils.isNullOrEmpty(m.wis2BoxElement));
+      if (incompleteIndex >= 0) {
+        this.pagesDataService.showToast({ title: 'Export Specification', message: `Element mapping ${incompleteIndex + 1} needs both a database element and a WIS2BOX element`, type: ToastEventTypeEnum.ERROR });
+        return;
+      }
     }
 
     this.dlgSaveConfirm.openDialog();

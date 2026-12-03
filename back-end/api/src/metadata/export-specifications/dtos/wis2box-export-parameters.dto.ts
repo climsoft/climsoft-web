@@ -1,4 +1,4 @@
-import { IsEnum, IsInt, IsNotEmpty, IsString, Min, ValidateNested } from "class-validator";
+import { ArrayNotEmpty, IsArray, IsEnum, IsInt, IsNotEmpty, IsString, Min, ValidateNested } from "class-validator";
 import { Type } from "class-transformer";
 
 export enum ReportTypeEnum {
@@ -13,6 +13,10 @@ export class Wis2BoxExportParametersDto {
     @IsEnum(ReportTypeEnum, { message: 'report type must be a valid value' })
     reportType!: ReportTypeEnum;
 
+    // At least one mapping is required: the export selects observations by
+    // the mapped element ids, so an empty list has nothing to export.
+    @IsArray()
+    @ArrayNotEmpty({ message: 'at least one element mapping is required' })
     @Type(() => Wis2BoxElementMapDto)
     @ValidateNested({ each: true })
     elementMappings!: Wis2BoxElementMapDto[];
@@ -36,17 +40,16 @@ export class Wis2BoxElementMapDto {
 export const WIS2BOX_ELEMENTS_BY_REPORT_TYPE: Record<ReportTypeEnum, string[]> = {
     [ReportTypeEnum.SYNOP]: [
         'station_pressure',
-        'msl_pressure', // Calculate if not present
+        'msl_pressure',
         //'pressure_change_3hr', // Calculate it from the 1 hour station_pressure. It is a minus calculation between the value for the latest hour and the last 3 hour. If any misses then it should be missing as well.
         // 'pressure_tendency_characteristic', // 2 if it is increasing (pressure3hr is positive), 4 if it is the same (pressure3hr is 0), 7 if it has decreased for the last 3 hours(if pressure3hr is negative). If any pressure3hr is missing it should be missing
         // 'pressure_change_24hr', // Calculate it from the 1 hour station_pressure. It is a minus calculation between the value for the latest hour and the last 24 hour. If any misses then it should be missing as well.
         // 'pressure_standard_level', // Hard code as 85000
-        'geopotential_height',  // Calculate if not present
+        'geopotential_height',
         // 'thermometer_height', //  Should come from station element instrument metadata.  
         'air_temperature', // convert from celcius to kelvin
-        'wet_bulb_temperature', // Auxiliary input - not emitted in the WIS2BOX CSV; used only to derive dewpoint_temperature when it isn't supplied directly. convert from celcius to kelvin
-        'dewpoint_temperature', // Calculate if not present. convert from celcius to kelvin
-        'relative_humidity', // Calculate if not present
+        'dewpoint_temperature', // convert from celcius to kelvin
+        'relative_humidity',
         // 'visibility_sensor_height', //  Should come from station element instrument metadata. 
         'horizontal_visibility',
         'cloud_total_cover',// convert from oktas to % . 0 to 8 - which adds to 100%.  9 or / is 113% . No decimal points that's why 112.5 becomes 113
@@ -56,15 +59,15 @@ export const WIS2BOX_ELEMENTS_BY_REPORT_TYPE: Record<ReportTypeEnum, string[]> =
         'cloud_type_low_level',
         'cloud_type_mid_level',
         'cloud_type_high_level',
-        'cloud_layer1_vertical_sig',
+        // 'cloud_layer1_vertical_sig', // TODO. Code should be computed from cloud types. Refer to doc in how to get the right code.
         'cloud_layer1_amount',
         'cloud_layer1_type',
         'cloud_layer1_base_height', // convert feet to meters
-        'cloud_layer2_vertical_sig',
+        // 'cloud_layer2_vertical_sig', // TODO. Code should be computed from cloud types. Refer to doc in how to get the right code.
         'cloud_layer2_amount',
         'cloud_layer2_type',
         'cloud_layer2_base_height',  // convert feet to meters
-        'cloud_layer3_vertical_sig',
+        // 'cloud_layer3_vertical_sig', // TODO. Code should be computed from cloud types. Refer to doc in how to get the right code.
         'cloud_layer3_amount',
         'cloud_layer3_type',
         'cloud_layer3_base_height',  // convert feet to meters
@@ -123,7 +126,7 @@ export const WIS2BOX_ELEMENTS_BY_REPORT_TYPE: Record<ReportTypeEnum, string[]> =
         'max_wind_gust_direction_60min', // TODO. How to handle knots data and m/s AWS data.
         'maximum_wind_gust_speed_60min', // TODO. How to handle knots data and m/s AWS data.
         // 'evaporation_sensor_height', // Should come from station element instrument metadata.
-        'evaporation_time_period', // Hard coded as -1
+        // 'evaporation_time_period', // Hard coded as -1
         // 'evaporation_sensor_type', // Should come from station element instrument metadata. 
         'evaporation_total',
         // 'solar_radiation1_time_period', // Hard coded as -1

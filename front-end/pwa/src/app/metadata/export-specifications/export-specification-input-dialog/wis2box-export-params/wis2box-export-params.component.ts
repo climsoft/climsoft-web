@@ -24,12 +24,22 @@ export class Wis2BoxExportParamsComponent implements OnChanges {
     }
   }
 
-  private loadWis2BoxElements(): void {
+  private loadWis2BoxElements(clearInvalidMappings: boolean = false): void {
     this.wis2BoxElements = []; // Clear existing elements when report type changes
     this.exportSpecificationsService.findWis2BoxElements(this.wis2BoxExportParameters.reportType).pipe(
       take(1)
     ).subscribe(data => {
       this.wis2BoxElements = data;
+      if (clearInvalidMappings) {
+        // Keep each mapping's database element, and its WIS2BOX element only
+        // if the new report type also has it. The user then re-picks the
+        // cleared ones instead of rebuilding every mapping.
+        for (const mapping of this.wis2BoxExportParameters.elementMappings) {
+          if (!data.includes(mapping.wis2BoxElement)) {
+            mapping.wis2BoxElement = '';
+          }
+        }
+      }
     });
   }
 
@@ -48,8 +58,7 @@ export class Wis2BoxExportParamsComponent implements OnChanges {
   protected onReportTypeChange(reportType: ReportTypeEnum | null): void {
     if (reportType) {
       this.wis2BoxExportParameters.reportType = reportType;
-      this.wis2BoxExportParameters.elementMappings = [];
-      this.loadWis2BoxElements();
+      this.loadWis2BoxElements(true);
     }
   }
 
