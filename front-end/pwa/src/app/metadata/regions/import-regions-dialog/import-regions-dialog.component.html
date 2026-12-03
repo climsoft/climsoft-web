@@ -1,50 +1,207 @@
-<app-dialog [(open)]="open" [title]="'Import Regions'"
-  [firstButtonOptions]="{label: 'Submit', color: 'primary', closeDialogOnClick: false}" (firstButtonClick)="onOkClick()"
-  [secondButtonOptions]="{label: 'Cancel', closeDialogOnClick: true}">
+<app-dialog [open]="open" (openChange)="onOpenChange($event)" [title]="'Import Regions'"
+  [firstButtonOptions]="step === 'review' ? {label: 'Back', closeDialogOnClick: false, disable: busy} : undefined"
+  (firstButtonClick)="onBackClick()"
+  [secondButtonOptions]="{label: primaryButtonLabel, color: 'primary', closeDialogOnClick: false, disable: primaryButtonDisabled}"
+  (secondButtonClick)="onPrimaryButtonClick()"
+  [thirdButtonOptions]="step !== 'done' ? {label: 'Cancel', closeDialogOnClick: true} : undefined">
 
-  <div *ngIf="open" class="card border-0">
-    <div class="card-body p-0">
+  <div *ngIf="open" class="import-regions">
 
-      <div class="mt-1 mb-2">
-        <app-region-type-input [label]="'Region Type'" [(selectedId)]="selectedRegionType" />
+    <!-- Region type applies to both steps: it decides which existing regions a name clashes with. -->
+    <div class="mb-2">
+      <app-region-type-input [label]="'Region Type'" [selectedId]="selectedRegionType"
+        (selectedIdChange)="onRegionTypeChange($event)" />
+    </div>
+
+    <!-- ── Select ───────────────────────────────────────────── -->
+    <ng-container *ngIf="step === 'select'">
+      <div class="d-flex justify-content-between align-items-center">
+        <div>
+          <div>File</div>
+          <small class="text-muted">GeoJSON (.geojson, .json) or a shapefile zipped with its .dbf, .shx, .prj and .cpg</small>
+        </div>
+        <div>
+          <input #fileUpload type="file" class="d-none" accept=".geojson,.json,.zip,application/json,application/geo+json,application/zip"
+            (change)="onFileSelected($event)">
+          <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="busy" (click)="fileUpload.click()">
+            Select
+          </button>
+        </div>
+      </div>
+      <div class="mt-1 text-success" *ngIf="selectedFile">{{ selectedFile.name }}</div>
+
+      <div class="mt-3" *ngIf="uploadProgress !== null">
+        <div class="progress">
+          <div class="progress-bar progress-bar-striped progress-bar-animated" [style.width.%]="uploadProgress < 100 ? uploadProgress : 100">
+            {{ uploadProgress < 100 ? uploadProgress + '%' : 'Reading file...' }}
+          </div>
+        </div>
+      </div>
+    </ng-container>
+
+    <!-- ── Review ───────────────────────────────────────────── -->
+    <ng-container *ngIf="step === 'review' && preview">
+      <div class="small mb-2">
+        <span class="fw-bold">{{ preview.fileName }}</span>
+        · {{ preview.format === 'shapefile' ? 'Shapefile' : 'GeoJSON' }}
+        · {{ preview.featureCount }} shape(s)
+        · Coordinates: {{ preview.crs }}
       </div>
 
-      <div class="d-flex px-1 py-0 flex-column">
-        <div class="mb-1 d-flex justify-content-between align-items-center">
-          <div class="me-2">
-            Select File to Upload (GADM GeoJSON)
-          </div>
-          <div>
-            <input #fileUpload type="file" style="display: none;" [accept]="'application/json'"
-              (change)="onFileSelected($event)">
-            <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="disableUpload"
-              (click)="fileUpload.click()">
-              Select
-            </button>
-          </div>
-        </div>
-        <div class="ms-2 text-success" *ngIf="fileName">
-          {{ fileName }}
+      <div class="mb-2" *ngIf="preview.layers.length > 1">
+        <app-selector-single-input [id]="'region_import_layer'" [label]="'Layer'" [options]="preview.layers"
+          [selectedOption]="preview.layer" (selectedOptionChange)="onLayerChange($event)" />
+        <small class="text-muted">The .zip holds {{ preview.layers.length }} files, e.g. one per GADM level. Pick the one to import.</small>
+      </div>
+
+      <div *ngIf="preview.warnings.length > 0 || preview.skipped.length > 0" class="alert alert-warning py-1 px-2 small">
+        <div *ngFor="let warning of preview.warnings">{{ warning }}</div>
+        <div *ngIf="preview.skipped.length > 0">
+          {{ preview.skipped.length }} feature(s) left out because they are not areas
+          (e.g. {{ preview.skipped[0].reason }}).
         </div>
       </div>
 
-
-      <div class="d-flex flex-column align-items-center p-2 mt-2"
-        style="min-height:300px; min-width:300px; max-height: 300px; max-width: 500px; background-color:#e0f7fa;">
-        <div *ngIf="uploadMessage" class="mt-4" [class.text-danger]="uploadError">
-          {{ uploadMessage }}
+      <div class="row g-2">
+        <div class="col-12 col-lg-6">
+          <app-map [mapHeight]="'340px'" [contentLayersGroup]="previewLayer" [fitToContent]="true" />
+          <div class="small mt-1 d-flex flex-wrap gap-3">
+            <span><span class="legend-swatch" [style.background]="mapColours.new"></span>New</span>
+            <span><span class="legend-swatch" [style.background]="mapColours.existing"></span>Already exists</span>
+            <span><span class="legend-swatch" [style.background]="mapColours.invalid"></span>No name</span>
+            <span *ngIf="duplicateNames === 'keep_first' && (analysis?.duplicateNameCount ?? 0) > 0">
+              <span class="legend-swatch" [style.background]="mapColours.ignored"></span>Ignored duplicate
+            </span>
+          </div>
         </div>
 
-        <div class="mt-4 px-2 w-100" *ngIf="showUploadProgress">
-          <div class="progress">
-            <div class="progress-bar progress-bar-striped" style="width: 100%" [style.width.%]="uploadProgress">
-              {{ uploadProgress === 100? 'Processing...': uploadProgress + '%'}}
+        <div class="col-12 col-lg-6">
+          <div class="mb-2">
+            <app-selector-single-input [id]="'region_import_name_field'" [label]="'Name from'" [options]="fieldNames"
+              [optionDisplayFn]="fieldDisplayFn" [selectedOption]="nameField"
+              [errorMessage]="nameField ? '' : 'Choose the property that holds each region\'s name'"
+              (selectedOptionChange)="onNameFieldChange($event)" />
+          </div>
+
+          <div class="mb-2">
+            <app-selector-single-input [id]="'region_import_description_field'" [label]="'Description from'"
+              [placeholder]="'None'" [displayCancelOption]="true" [options]="fieldNames"
+              [optionDisplayFn]="fieldDisplayFn" [selectedOption]="descriptionField"
+              (selectedOptionChange)="onDescriptionFieldChange($event)" />
+          </div>
+
+          <div class="mb-2">
+            <app-selector-single-input [id]="'region_import_simplify'" [label]="'Simplify boundaries'"
+              [options]="simplifyOptions" [optionDisplayFn]="simplifyDisplayFn" [selectedOption]="simplify"
+              (selectedOptionChange)="simplify = $event ?? simplifyOptions[0]" />
+            <small class="text-muted">Every device keeps a copy of all regions for offline use, so simpler boundaries keep it fast.</small>
+          </div>
+
+          <div class="mb-2" *ngIf="analysis && analysis.duplicateNameCount > 0">
+            <div>{{ analysis.duplicateNameCount }} shapes share their name with another shape in the file</div>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" id="region_import_dup_qualify" name="region_import_dup"
+                [checked]="duplicateNames === 'qualify'" (change)="onDuplicateNamesChange('qualify')">
+              <label class="form-check-label" for="region_import_dup_qualify">Keep them apart by adding another field to the name</label>
+            </div>
+            <div *ngIf="duplicateNames === 'qualify'" class="ms-4 mb-1">
+              <app-selector-single-input [id]="'region_import_parent_field'" [label]="'Add'" [options]="fieldNames"
+                [optionDisplayFn]="fieldDisplayFn" [selectedOption]="parentField"
+                [errorMessage]="parentField ? '' : 'Choose the field, e.g. the parent region'"
+                (selectedOptionChange)="onParentFieldChange($event)" />
+              <small class="text-muted">e.g. "Township (Kisumu Central)". Only the duplicated names change.</small>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" id="region_import_dup_merge" name="region_import_dup"
+                [checked]="duplicateNames === 'merge'" (change)="onDuplicateNamesChange('merge')">
+              <label class="form-check-label" for="region_import_dup_merge">Merge them into one region</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" id="region_import_dup_first" name="region_import_dup"
+                [checked]="duplicateNames === 'keep_first'" (change)="onDuplicateNamesChange('keep_first')">
+              <label class="form-check-label" for="region_import_dup_first">Keep the first, ignore the rest</label>
+            </div>
+          </div>
+
+          <div class="mb-2" *ngIf="analysis && analysis.existingCount > 0">
+            <div>{{ analysis.existingCount }} region(s) of this type already exist</div>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" id="region_import_existing_replace" name="region_import_existing"
+                [checked]="existingRegions === 'replace'" (change)="existingRegions = 'replace'">
+              <label class="form-check-label" for="region_import_existing_replace">Replace their boundary and description</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" id="region_import_existing_skip" name="region_import_existing"
+                [checked]="existingRegions === 'skip'" (change)="existingRegions = 'skip'">
+              <label class="form-check-label" for="region_import_existing_skip">Leave them as they are</label>
             </div>
           </div>
         </div>
-
       </div>
-    </div>
+
+      <ng-container *ngIf="analysis">
+        <div class="d-flex flex-wrap gap-2 mt-2 mb-1">
+          <span class="badge text-bg-success">{{ analysis.newCount }} new</span>
+          <span class="badge text-bg-warning">{{ analysis.existingCount }} existing ({{ existingRegions === 'replace' ? 'replace' : 'leave' }})</span>
+          <span *ngIf="analysis.invalidCount > 0" class="badge text-bg-danger">{{ analysis.invalidCount }} without a name</span>
+        </div>
+        <div class="app-table-container" style="max-height: 240px;">
+          <table class="table table-sm table-hover mb-0">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Description</th>
+                <th>Status</th>
+                <th>Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let row of analysis.rows">
+                <td>{{ row.name ?? '—' }}</td>
+                <td>{{ row.description }}</td>
+                <td>
+                  <span *ngIf="row.status === 'new'" class="text-success">New</span>
+                  <span *ngIf="row.status === 'existing'" class="text-warning-emphasis">
+                    {{ existingRegions === 'replace' ? 'Replace' : 'Leave as is' }}
+                  </span>
+                  <span *ngIf="row.status === 'invalid'" class="text-danger">Not imported</span>
+                </td>
+                <td class="small text-muted">{{ row.note }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </ng-container>
+    </ng-container>
+
+    <!-- ── Done ─────────────────────────────────────────────── -->
+    <ng-container *ngIf="step === 'done' && result">
+      <div class="d-flex flex-wrap gap-2 mb-2">
+        <span class="badge text-bg-success">{{ result.created }} created</span>
+        <span class="badge text-bg-primary">{{ result.updated }} updated</span>
+        <span class="badge text-bg-secondary">{{ result.skipped }} left as they were</span>
+        <span *ngIf="result.failed.length > 0" class="badge text-bg-danger">{{ result.failed.length }} failed</span>
+      </div>
+      <div *ngIf="result.failed.length > 0" class="app-table-container" style="max-height: 300px;">
+        <table class="table table-sm mb-0">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let failure of result.failed">
+              <td>{{ failure.name ?? '—' }}</td>
+              <td class="small">{{ failure.reason }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </ng-container>
+
+    <div *ngIf="busy && step === 'review'" class="small text-muted mt-2">Working...</div>
+    <div *ngIf="errorMessage" class="alert alert-danger py-1 px-2 small mt-2 mb-0">{{ errorMessage }}</div>
   </div>
 
 </app-dialog>

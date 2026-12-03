@@ -25,6 +25,8 @@ import { SourceSpecificationEntity } from './source-specifications/entities/sour
 import { ElementsService } from './elements/services/elements.service';
 import { QCSpecificationsService } from './qc-specifications/services/qc-specifications.service';
 import { RegionsController } from './regions/controllers/regions.controller';
+import { RegionImportController } from './regions/controllers/region-import.controller';
+import { RegionImportService } from './regions/services/region-import.service';
 import { RegionsService } from './regions/services/regions.service';
 import { SharedModule } from 'src/shared/shared.module';
 import { OrganisationEntity } from './organisations/entities/organisation.entity';
@@ -104,6 +106,7 @@ import { AdaptersController } from './adapters/controllers/adapters.controller';
         OrganisationsController,
         NetworkAffiliationsController,
         RegionsController,
+        RegionImportController,
         StationObsEnvsController,
         StationObsFocusesController,
         StationsController,
@@ -145,6 +148,7 @@ import { AdaptersController } from './adapters/controllers/adapters.controller';
         QCSpecificationsService,
 
         RegionsService,
+        RegionImportService,
         StationsImportExportService,
         ElementsImportExportService,
         MetadataImportPreviewService,

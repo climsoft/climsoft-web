@@ -1,6 +1,8 @@
-import { Component, Input, OnChanges, SimpleChanges } from '@angular/core';
+import { Component, Input } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { take } from 'rxjs';
 import { ClimsoftBoundaryModel } from 'src/app/admin/general-settings/models/settings/climsoft-boundary.model';
-import * as turf from "@turf/turf";
+import { RegionImportService } from 'src/app/metadata/regions/services/region-import.service';
 
 @Component({
   selector: 'app-climsoft-boundary',
@@ -13,59 +15,40 @@ export class ClimsoftBoundaryComponent {
 
   protected fileName: string = '';
   protected errorMessage: string = '';
+  protected reading: boolean = false;
 
-  constructor() { }
+  constructor(private regionImportService: RegionImportService) { }
 
-  protected onFileSelected(fileInputEvent: any): void {
+  protected onFileSelected(fileInputEvent: Event): void {
+    const input = fileInputEvent.target as HTMLInputElement;
+    const selectedFile = input.files && input.files.length > 0 ? input.files[0] : undefined;
+    input.value = '';
+
     this.errorMessage = '';
     this.fileName = '';
-    this.climsoftBoundary.boundary = undefined;
-    const selectedFile = fileInputEvent.target.files.length === 0 ? undefined : fileInputEvent.target.files[0] as File;
-    if (selectedFile) {
-      if (selectedFile.type !== 'application/json') {
-        this.errorMessage = 'Invalid file type. Please upload a JSON file.';
-        return;
-      }
-    } else {
+    if (!selectedFile) {
       this.errorMessage = 'No file selected';
       return;
     }
 
-    this.fileName = selectedFile ? selectedFile.name : '';
-
-    this.setBoundaryParams(selectedFile);
+    // The API reads the file the same way as a region import (GeoJSON or a
+    // zipped shapefile, in any coordinate system), merges its shapes into one
+    // boundary and returns its centre.
+    this.reading = true;
+    this.regionImportService.readBoundary(selectedFile).pipe(take(1)).subscribe({
+      next: result => {
+        this.reading = false;
+        this.fileName = selectedFile.name;
+        this.climsoftBoundary.boundary = result.boundary;
+        this.climsoftBoundary.longitude = result.longitude;
+        this.climsoftBoundary.latitude = result.latitude;
+      },
+      error: (err: HttpErrorResponse) => {
+        this.reading = false;
+        const message = err.error?.message;
+        this.errorMessage = typeof message === 'string' && message ? message : 'The file could not be read.';
+      },
+    });
   }
-
-
-  private setBoundaryParams(selectedFile: File): void {
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const geoJsonData = JSON.parse(reader.result as string);
-        this.climsoftBoundary.boundary = geoJsonData.features[0].geometry.coordinates;
-
-        //console.log(this.climsoftBoundary.boundary)
-
-        // TODO left hear. Decode the json object and set the default lat and long using turf js.
-
-        if (this.climsoftBoundary.boundary) {
-          const multipolygon = turf.multiPolygon(this.climsoftBoundary.boundary);
-          const centerPoint = turf.center(multipolygon);
-
-          this.climsoftBoundary.longitude = centerPoint.geometry.coordinates[0];
-          this.climsoftBoundary.latitude = centerPoint.geometry.coordinates[1]
-        }
-
-      } catch (error) {
-        this.errorMessage = 'Invalid JSON file. Please upload a valid JSON.';
-        console.error('JSON Parsing Error:', error);
-      }
-    };
-
-    reader.readAsText(selectedFile);
-  }
-
-
-
 
 }

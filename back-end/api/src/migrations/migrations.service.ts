@@ -24,7 +24,7 @@ import { ConnectorSpecificationsService } from 'src/metadata/connector-specifica
 
 @Injectable()
 export class MigrationsService {
-  private readonly SUPPORTED_DB_VERSION: string = '0.0.10'; // TODO. Should come from a versioning file.
+  private readonly SUPPORTED_DB_VERSION: string = '0.0.11'; // TODO. Should come from a versioning file.
   private readonly logger = new Logger(MigrationsService.name);
 
   constructor(
@@ -88,6 +88,9 @@ export class MigrationsService {
     // `parameters` JSONB and into their own table, then re-key the run tiers on
     // the binding ids this gives them.
     await this.migrateConnectorBindingsToTable();
+
+    // Region names become unique per region type instead of globally.
+    await this.migrateRegionNameUniqueness();
 
     // After successful migrations, then add the new database version
     const newDBVersion = this.dbVersionRepo.create({
@@ -397,6 +400,39 @@ export class MigrationsService {
       }
     } catch (error) {
       this.logger.error('Error migrating connector bindings to their own table', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Region names were unique across all region types; they are now unique per
+   * type (`UQ_regions_name_region_type`), which the region import upserts on.
+   * Existing data already satisfies the looser rule. Idempotent.
+   */
+  private async migrateRegionNameUniqueness(): Promise<void> {
+    try {
+      // Drop the old single-column unique constraint, whatever TypeORM named it.
+      await this.dataSource.query(`
+        DO $$
+        DECLARE r record;
+        BEGIN
+          FOR r IN
+            SELECT c.conname
+            FROM pg_constraint c
+            JOIN pg_class t ON t.oid = c.conrelid
+            JOIN pg_attribute a ON a.attrelid = t.oid AND a.attname = 'name'
+            WHERE t.relname = 'regions' AND c.contype = 'u' AND c.conkey = ARRAY[a.attnum]
+          LOOP
+            EXECUTE format('ALTER TABLE regions DROP CONSTRAINT %I', r.conname);
+          END LOOP;
+
+          IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'UQ_regions_name_region_type') THEN
+            ALTER TABLE regions ADD CONSTRAINT "UQ_regions_name_region_type" UNIQUE (name, region_type);
+          END IF;
+        END $$;`);
+      this.logger.log('Region names are unique per region type');
+    } catch (error) {
+      this.logger.error('Error changing region name uniqueness', error);
       throw error;
     }
   }

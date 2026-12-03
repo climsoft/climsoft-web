@@ -1,0 +1,13 @@
+.import-regions {
+  // Wide enough for the map and the options side by side on a desktop.
+  min-width: min(1000px, 90vw);
+  min-height: min(600px, 50vh);
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 2px;
+}
